@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+
+from fastapi import APIRouter, Depends, HTTPException, status, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
 
+from backend.app.phone_encryption import encrypt_phone
 from backend.app.database import SessionLocal
 from backend.app.models import User
 from backend.app.schemas import (
@@ -13,6 +15,7 @@ from backend.app.schemas import (
 from backend.app.dependencies import get_current_user_id
 from backend.app.security import hash_password, verify_password
 from backend.app.jwt_security import create_access_token
+
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 
 
@@ -49,11 +52,16 @@ def register_user(
         )
 
     new_user = User(
-    username=user_data.username,
-    email=user_data.email,
-    hashed_password=hash_password(user_data.password),
-    role="user",
-)
+        username=user_data.username,
+        email=user_data.email,
+        phone=(
+            encrypt_phone(user_data.phone)
+            if user_data.phone
+            else None
+        ),
+        hashed_password=hash_password(user_data.password),
+        role="user",
+    )
 
     db.add(new_user)
     db.commit()
@@ -61,9 +69,11 @@ def register_user(
 
     return new_user
 
+
 @router.post("/login")
 def login_user(
     login_data: LoginRequest,
+    response: Response,
     db: Session = Depends(get_db),
 ):
     user = (
@@ -77,7 +87,6 @@ def login_user(
         .first()
     )
 
-
     if not user or not verify_password(
         login_data.password,
         user.hashed_password,
@@ -87,21 +96,26 @@ def login_user(
             detail="Invalid username/email or password",
         )
 
-
     access_token = create_access_token(
         data={"sub": str(user.id)}
     )
 
+    response.set_cookie(
+        key="access_token",
+        value=access_token,
+        httponly=True,
+        secure=False,
+        samesite="lax",
+        path="/",
+    )
+
     return {
         "message": "Login successful",
-        "access_token": access_token,
-        "token_type": "bearer",
         "user_id": user.id,
         "username": user.username,
     }
-    
-    
-    
+
+
 @router.post("/change-password")
 def change_password(
     password_data: PasswordChange,
