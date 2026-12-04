@@ -1,5 +1,5 @@
-from fastapi import FastAPI, Depends, HTTPException
-from sqlalchemy import text
+from fastapi import FastAPI, Depends, HTTPException, Request
+from sqlalchemy import text, func
 from sqlalchemy.orm import Session
 
 from backend.app.database import engine
@@ -23,6 +23,14 @@ from backend.app.schemas import (
 )
 
 from datetime import datetime, timedelta, timezone
+from backend.app.networking.identity import get_network_identity
+from backend.app.networking.event_logger import log_network_event
+from backend.app.networking.suspicious_logger import flag_suspicious_activity
+from backend.app.networking.network_models import (
+    ExamNetworkEvent,
+    SuspiciousActivityFlag,
+)
+
 app = FastAPI(title="CN Project API")
 
 app.include_router(auth_router)
@@ -32,6 +40,20 @@ app.include_router(auth_router)
 def home():
     return {"message": "CN Project backend is running"}
 
+
+@app.get("/api/v1/whoami")
+def whoami(
+    request: Request,
+    user_id: int = Depends(get_current_user_id),
+):
+    identity = get_network_identity(request)
+
+    return {
+        "student_id": user_id,
+        "ip_address": identity["ip_address"],
+        "user_agent": identity["user_agent"],
+        "network_type": identity["network_type"],
+    }
 
 @app.get("/api/v1/health")
 def health_check():
@@ -791,9 +813,11 @@ def select_questions_by_difficulty(
         "total_marks": exam.total_marks,
     }
 
+
 @app.post("/api/v1/exams/{exam_id}/start")
 def start_exam(
     exam_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id),
 ):
@@ -823,6 +847,7 @@ def start_exam(
                 status_code=400,
                 detail="Exam time has expired"
             )
+
         return {
             "attempt_id": existing_attempt.id,
             "exam_id": exam.id,
@@ -848,6 +873,18 @@ def start_exam(
     db.commit()
     db.refresh(attempt)
 
+    # Log the student's network information
+    identity = get_network_identity(request)
+
+    log_network_event(
+        student_id=current_user_id,
+        event_type="exam_started",
+        attempt_id=attempt.id,
+        ip_address=identity["ip_address"],
+        user_agent=identity["user_agent"],
+        details=f"Student started exam {exam_id}",
+    )
+
     return {
         "attempt_id": attempt.id,
         "exam_id": exam.id,
@@ -855,7 +892,7 @@ def start_exam(
         "deadline_at": attempt.deadline_at,
         "status": attempt.status
     }
-    
+
 
 @app.get("/api/v1/exams/{exam_id}/attempts/{attempt_id}/questions")
 def get_attempt_questions(
@@ -918,10 +955,12 @@ def get_attempt_questions(
 
     return result
 
+
 @app.post("/api/v1/exams/{exam_id}/attempts/{attempt_id}/answers")
 def save_exam_answer(
     exam_id: int,
     attempt_id: int,
+    request: Request,
     answer_data: dict,
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id),
@@ -980,6 +1019,21 @@ def save_exam_answer(
 
     db.commit()
 
+    # Record the answer-saving event
+    try:
+        identity = get_network_identity(request)
+
+        log_network_event(
+            student_id=current_user_id,
+            event_type="SAVE_ANSWER",
+            attempt_id=attempt_id,
+            ip_address=identity["ip_address"],
+            user_agent=identity["user_agent"],
+            details=f"Student saved answer for question {question_id}",
+        )
+    except Exception as error:
+        print(f"Answer event logging failed: {error}")
+
     return {
         "message": "Answer saved successfully",
         "exam_id": exam_id,
@@ -989,6 +1043,12 @@ def save_exam_answer(
     }
 
 
+
+@app.post(
+    "/api/v1/exams/{exam_id}/attempts/{attempt_id}/submit",
+    response_model=ExamSubmitResponse,
+)
+
 @app.post(
     "/api/v1/exams/{exam_id}/attempts/{attempt_id}/submit",
     response_model=ExamSubmitResponse,
@@ -996,6 +1056,7 @@ def save_exam_answer(
 def submit_exam(
     exam_id: int,
     attempt_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id),
 ):
@@ -1042,6 +1103,21 @@ def submit_exam(
     attempt.status = "submitted"
     attempt.submitted_at = datetime.now(timezone.utc)
     db.commit()
+
+    # Record the exam submission event
+    try:
+        identity = get_network_identity(request)
+
+        log_network_event(
+            student_id=current_user_id,
+            event_type="SUBMIT",
+            attempt_id=attempt_id,
+            ip_address=identity["ip_address"],
+            user_agent=identity["user_agent"],
+            details=f"Student submitted exam {exam_id}",
+        )
+    except Exception as error:
+        print(f"Submission event logging failed: {error}")
 
     return ExamSubmitResponse(
         message="Exam submitted successfully",
@@ -1233,14 +1309,185 @@ def unrelease_exam_results(
 
     
 
+@app.get("/api/v1/admin/attempts/{attempt_id}/monitoring")
+def get_attempt_monitoring(
+    attempt_id: int,
+    current_user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    admin = db.query(User).filter(
+        User.id == current_user_id
+    ).first()
 
+    if not admin or admin.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Admin access required",
+        )
+
+    attempt = db.query(ExamAttempt).filter(
+        ExamAttempt.id == attempt_id
+    ).first()
+
+    if not attempt:
+        raise HTTPException(
+            status_code=404,
+            detail="Exam attempt not found",
+        )
+
+    events = db.query(ExamNetworkEvent).filter(
+        ExamNetworkEvent.attempt_id == attempt_id
+    ).order_by(
+        ExamNetworkEvent.timestamp.asc()
+    ).all()
+
+    flags = db.query(SuspiciousActivityFlag).filter(
+        SuspiciousActivityFlag.attempt_id == attempt_id
+    ).order_by(
+        SuspiciousActivityFlag.created_at.desc()
+    ).all()
+
+    return {
+        "attempt_id": attempt_id,
+        "student_id": attempt.student_id,
+        "events": [
+            {
+                "id": event.id,
+                "event_type": event.event_type,
+                "ip_address": event.ip_address,
+                "user_agent": event.user_agent,
+                "details": event.details,
+                "timestamp": event.timestamp,
+            }
+            for event in events
+        ],
+        "suspicious_flags": [
+            {
+                "id": flag.id,
+                "flag_type": flag.flag_type,
+                "severity": flag.severity,
+                "description": flag.description,
+                "is_resolved": flag.is_resolved,
+                "created_at": flag.created_at,
+            }
+            for flag in flags
+        ],
+    }
     
 
 
 
 
+@app.get("/api/v1/admin/flags")
+def get_admin_flags(
+    current_user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    admin = db.query(User).filter(
+        User.id == current_user_id
+    ).first()
+
+    if not admin or admin.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Admin access required",
+        )
+
+    flags = db.query(SuspiciousActivityFlag).order_by(
+        SuspiciousActivityFlag.created_at.desc()
+    ).all()
+
+    return {
+        "total_flags": len(flags),
+        "flags": [
+            {
+                "id": flag.id,
+                "student_id": flag.student_id,
+                "attempt_id": flag.attempt_id,
+                "event_id": flag.event_id,
+                "flag_type": flag.flag_type,
+                "severity": flag.severity,
+                "description": flag.description,
+                "is_resolved": flag.is_resolved,
+                "created_at": flag.created_at,
+            }
+            for flag in flags
+        ],
+    }
 
 
+@app.get("/api/v1/admin/attempts/{attempt_id}/analytics")
+def get_attempt_analytics(
+    attempt_id: int,
+    current_user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    admin = db.query(User).filter(
+        User.id == current_user_id
+    ).first()
+
+    if not admin or admin.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Admin access required",
+        )
+
+    attempt = db.query(ExamAttempt).filter(
+        ExamAttempt.id == attempt_id
+    ).first()
+
+    if not attempt:
+        raise HTTPException(
+            status_code=404,
+            detail="Exam attempt not found",
+        )
+
+    total_events = db.query(ExamNetworkEvent).filter(
+        ExamNetworkEvent.attempt_id == attempt_id
+    ).count()
+
+    total_flags = db.query(SuspiciousActivityFlag).filter(
+        SuspiciousActivityFlag.attempt_id == attempt_id
+    ).count()
+
+    unresolved_flags = db.query(SuspiciousActivityFlag).filter(
+        SuspiciousActivityFlag.attempt_id == attempt_id,
+        SuspiciousActivityFlag.is_resolved == False,
+    ).count()
+
+    event_counts = db.query(
+        ExamNetworkEvent.event_type,
+        func.count(ExamNetworkEvent.id)
+    ).filter(
+        ExamNetworkEvent.attempt_id == attempt_id
+    ).group_by(
+        ExamNetworkEvent.event_type
+    ).all()
+
+    severity_counts = db.query(
+        SuspiciousActivityFlag.severity,
+        func.count(SuspiciousActivityFlag.id)
+    ).filter(
+        SuspiciousActivityFlag.attempt_id == attempt_id
+    ).group_by(
+        SuspiciousActivityFlag.severity
+    ).all()
+
+    return {
+        "attempt_id": attempt_id,
+        "student_id": attempt.student_id,
+        "total_events": total_events,
+        "total_suspicious_flags": total_flags,
+        "unresolved_flags": unresolved_flags,
+        "events_by_type": {
+            event_type: count
+            for event_type, count in event_counts
+        },
+        "flags_by_severity": {
+            severity: count
+            for severity, count in severity_counts
+        },
+    }
 
 
     
