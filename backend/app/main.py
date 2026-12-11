@@ -2,11 +2,11 @@ from fastapi import FastAPI, Depends, HTTPException, Request
 from sqlalchemy import text, func
 from sqlalchemy.orm import Session
 
-from backend.app.database import engine
-from backend.app.auth import router as auth_router, get_db
-from backend.app.dependencies import get_current_user_id
-from backend.app.models import User, Topic,Question, Exam, ExamQuestion,ExamAttempt,AttemptAnswer
-from backend.app.schemas import (
+from app.database import engine
+from app.auth import router as auth_router, get_db
+from app.dependencies import get_current_user_id
+from app.models import User, Topic,Question, Exam, ExamQuestion,ExamAttempt,AttemptAnswer
+from app.schemas import (
     UserResponse,
     TopicCreate,
     TopicResponse,
@@ -23,10 +23,10 @@ from backend.app.schemas import (
 )
 
 from datetime import datetime, timedelta, timezone
-from backend.app.networking.identity import get_network_identity
-from backend.app.networking.event_logger import log_network_event
-from backend.app.networking.suspicious_logger import flag_suspicious_activity
-from backend.app.networking.network_models import (
+from app.networking.identity import get_network_identity
+from app.networking.event_logger import log_network_event
+from app.networking.suspicious_logger import flag_suspicious_activity
+from app.networking.network_models import (
     ExamNetworkEvent,
     SuspiciousActivityFlag,
 )
@@ -189,11 +189,11 @@ from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from backend.app.database import engine
-from backend.app.auth import router as auth_router, get_db
-from backend.app.dependencies import get_current_user_id
-from backend.app.models import User, Topic,Question, Exam, ExamQuestion,ExamAttempt,AttemptAnswer
-from backend.app.schemas import (
+from app.database import engine
+from app.auth import router as auth_router, get_db
+from app.dependencies import get_current_user_id
+from app.models import User, Topic,Question, Exam, ExamQuestion,ExamAttempt,AttemptAnswer
+from app.schemas import (
     UserResponse,
     TopicCreate,
     TopicResponse,

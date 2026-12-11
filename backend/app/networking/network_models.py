@@ -10,8 +10,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.sql import func
 
-from backend.app.database import Base
-from backend.app import models as existing_models
+from app.database import Base
+from app import models as existing_models
 
 
 class ExamNetworkEvent(Base):

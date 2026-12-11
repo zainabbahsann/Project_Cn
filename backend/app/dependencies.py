@@ -1,7 +1,7 @@
 
 from fastapi import Request, HTTPException, status
 
-from backend.app.jwt_security import verify_access_token
+from app.jwt_security import verify_access_token
 
 
 def get_current_user_id(request: Request):

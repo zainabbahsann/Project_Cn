@@ -1,6 +1,6 @@
 
-from backend.app.database import SessionLocal
-from backend.app.networking.network_models import SuspiciousActivityFlag
+from app.database import SessionLocal
+from app.networking.network_models import SuspiciousActivityFlag
 
 
 def flag_suspicious_activity(
@@ -40,7 +40,7 @@ def flag_suspicious_activity(
     finally:
         db.close()
 def check_multiple_ips(attempt_id: int):
-    from backend.app.networking.network_models import ExamNetworkEvent
+    from app.networking.network_models import ExamNetworkEvent
 
     db = SessionLocal()
 
@@ -92,7 +92,7 @@ def check_multiple_ips(attempt_id: int):
     finally:
         db.close()
 def check_identity_changes(attempt_id: int):
-    from backend.app.networking.network_models import ExamNetworkEvent
+    from app.networking.network_models import ExamNetworkEvent
 
     db = SessionLocal()
 

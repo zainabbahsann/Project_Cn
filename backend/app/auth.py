@@ -3,18 +3,18 @@ from fastapi import APIRouter, Depends, HTTPException, status, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
 
-from backend.app.phone_encryption import encrypt_phone
-from backend.app.database import SessionLocal
-from backend.app.models import User
-from backend.app.schemas import (
+from app.phone_encryption import encrypt_phone
+from app.database import SessionLocal
+from app.models import User
+from app.schemas import (
     UserCreate,
     UserResponse,
     LoginRequest,
     PasswordChange,
 )
-from backend.app.dependencies import get_current_user_id
-from backend.app.security import hash_password, verify_password
-from backend.app.jwt_security import create_access_token
+from app.dependencies import get_current_user_id
+from app.security import hash_password, verify_password
+from app.jwt_security import create_access_token
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 

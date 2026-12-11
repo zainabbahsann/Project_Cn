@@ -1,6 +1,6 @@
 
-from backend.app.database import SessionLocal
-from backend.app.networking.network_models import ExamNetworkEvent
+from app.database import SessionLocal
+from app.networking.network_models import ExamNetworkEvent
 
 
 def log_network_event(
@@ -34,7 +34,7 @@ def log_network_event(
         # Automatically check for suspicious activity
         if attempt_id is not None:
             try:
-                from backend.app.networking.suspicious_logger import (
+                from app.networking.suspicious_logger import (
                     check_multiple_ips,
                     check_identity_changes,
                 )
