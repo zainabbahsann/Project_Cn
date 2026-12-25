@@ -7,3 +7,11 @@ dist/
 .vscode/
 # Python cache files
 __pycache__/\*.py[cod]
+
+# Docker deployment secrets and SSL files
+docker-deployment/.env
+docker-deployment/api/.env
+docker-deployment/nginx/ssl/
+*.key
+*.pem
+*.crt

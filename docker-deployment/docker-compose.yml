@@ -1,0 +1,57 @@
+services:
+  db:
+    image: postgres:16
+    container_name: examguard-db
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks:
+      - lab-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U examguard_user -d examguard_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: ./api
+    container_name: examguard-api
+    restart: unless-stopped
+    env_file:
+      - ./api/.env
+      - .env
+    environment:
+      FORWARDED_ALLOW_IPS: "172.18.0.4"
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8000"
+    networks:
+      - lab-net
+
+  web:
+    image: nginx:alpine
+    container_name: examguard-web
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    volumes:
+      - ./app:/usr/share/nginx/html:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - api
+    networks:
+      - lab-net
+
+networks:
+  lab-net:
+    driver: bridge
+
+volumes:
+  db-data:
+
+

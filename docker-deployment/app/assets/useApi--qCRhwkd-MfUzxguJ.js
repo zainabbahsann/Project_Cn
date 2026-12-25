@@ -1,0 +1,1 @@
+import{d as e,n as t}from"./index-DeZo_teL.js";function n(){return e(t)}export{n as t};
