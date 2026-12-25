@@ -1,0 +1,1 @@
+import{d as e,n as t}from"./index-CwxKCZBB.js";function n(){return e(t)}export{n as t};
